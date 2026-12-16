@@ -222,8 +222,33 @@ function backup(){
  try{localStorage.setItem(key+'-before-sync',snapshot());return true}
  catch{return confirm('기기 백업이 불가능합니다. 현재 일정을 HTML로 저장했다면 계속하세요.')}
 }
+async function joinTrip(form){
+ const value=form.elements.code.value.trim()
+ const button=form.querySelector('button'),error=form.querySelector('#connectError')
+ if(button.disabled)return
+ button.disabled=true;button.textContent='연결 중…';error.textContent=''
+ try{
+  if(!/^[0-9]{4}$/.test(value)){
+   await connectPlan(value.split('#join=').pop());return
+  }
+  const response=await fetch(endpoint.replace(/jeonju_sync$/,'jeonju_unlock'),{
+   method:'POST',headers:{apikey:publicApiKey,'Content-Type':'application/json'},
+   body:JSON.stringify({p_pin:value}),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',
+   signal:AbortSignal.timeout(15000)
+  })
+  if(!response.ok)throw Error()
+  const result=await response.json()
+  if(!form.isConnected||!D.open)return
+  if(result.retry){error.textContent='입력 횟수를 초과했어요. '+Math.ceil(result.retry/60)+'분 후 다시 시도하거나 초대 링크를 열어 주세요.';return}
+  if(result.error==='invalid'){error.textContent='접속 번호가 맞지 않아요.';form.elements.code.select();return}
+  if(!result.code)throw Error()
+  form.elements.code.value=''
+  await connectPlan(result.code)
+ }catch{error.textContent='연결할 수 없어요. 잠시 후 다시 시도해 주세요.'}
+ finally{button.disabled=false;button.textContent='연결하기'}
+}
 async function connectPlan(code,auto=false){
- if(!/^[a-f0-9]{64}$/.test(code)){if($('#connectError'))$('#connectError').textContent='64자리 편집 코드를 확인하세요.';return}
+ if(!/^[a-f0-9]{64}$/.test(code)){if($('#connectError'))$('#connectError').textContent='숫자 4자리 또는 초대 링크를 확인하세요.';return}
  const n=changed,dialogForm=$('#connectForm')
  statusText('Supabase 연결 중')
  try{
@@ -284,8 +309,8 @@ function showCode(){
 function cloudPanel(){
  if(!session){
   if(hosted)document.body.classList.add('joining')
-  modal('공동 일정 연결','<p>초대 링크를 열거나 아래에 붙여 넣으세요. 연결하면 갈 곳 리스트와 일정표가 자동으로 저장됩니다.</p>'+(ownerPreview?'<button class="btn wide" onclick="D.close();ownerConnect()">내 Supabase 일정 연결</button>':'')+'<form id="connectForm"><label>공동 편집 코드<input name="code" autocomplete="off" required type="password" placeholder="초대 링크 또는 편집 코드"></label><p class="danger" id="connectError"></p><button class="btn primary wide">연결하기</button></form><p class="dim">한 번 연결하면 이 브라우저에서 다음에도 같은 일정을 열 수 있어요.</p>')
-  $('#connectForm').onsubmit=e=>{e.preventDefault();connectPlan(e.target.elements.code.value.trim().split('#join=').pop())}
+  modal('공동 일정 연결','<p>접속 번호를 입력하면 친구와 같은 일정이 열려요. 변경한 내용은 자동으로 저장됩니다.</p>'+(ownerPreview?'<button class="btn wide" onclick="D.close();ownerConnect()">내 Supabase 일정 연결</button>':'')+'<form id="connectForm"><label>접속 번호<input name="code" inputmode="numeric" autocomplete="off" required type="password" placeholder="숫자 4자리 또는 초대 링크"></label><p class="danger" role="alert" id="connectError"></p><button class="btn primary wide">연결하기</button></form><p class="dim">한 번 연결하면 이 브라우저에서 다음에도 같은 일정을 열 수 있어요.</p>')
+  $('#connectForm').onsubmit=e=>{e.preventDefault();joinTrip(e.target)}
   return
  }
  modal('공동 일정','<p id="cloudState" role="status">'+esc(stateLabel)+'</p><p>갈 곳 리스트와 일정표를 함께 저장합니다. 화면을 열어 두면 약 3초마다 변경 내용을 확인합니다.</p>'+(issue==='conflict'?'<p>기기와 서버의 변경 사항이 겹쳤습니다. 기기 일정을 먼저 백업한 후 사용할 일정을 선택하세요.</p><button class="btn wide" onclick="downloadTrip()">기기 일정 HTML 백업</button><button class="btn primary wide" id="resolve">일정 비교 및 선택</button>':'<button class="btn wide primary" onclick="showCode()">친구 초대 링크 만들기</button><button class="btn wide" onclick="D.close();refreshCloud()">지금 동기화</button>')+'<button class="wide danger" id="disconnect">이 기기 연결 끊기</button>')
