@@ -52,6 +52,8 @@ header{background:#ffffff;border-color:#e7e7e7}h1{color:#114733}header>b{backgro
 body.joining main,body.joining header,body.joining dialog .right{visibility:hidden}
 body.joining{background:#f5f8f6}
 #list .foot{border:0;padding:20px 0 0}
+#list .foot:has(+.filterbar){padding-top:12px}
+#list .foot+.filterbar{padding-top:10px}
 #list .sourceLink{margin-top:16px}
 @media(max-width:760px){
  #list{overscroll-behavior-y:contain;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
@@ -395,7 +397,7 @@ function render(){
  $('.days').innerHTML=T.map((t,i)=>'<button style="--dot:'+C[i]+'" class="'+(i===day?'on':'')+'" onclick="choose('+i+')">'+(i+1)+'일차</button>').join('')
  L.innerHTML=library?filters():'<section><h2>'+T[day]+'</h2><small>· '+daily(day).length+'곳</small><button class="mini right" onclick="reorder()">'+html('@arrow-up-down@순서 편집')+'</button></section><div id="results"></div><button class="sourceLink" onclick="credits()">@info@지도 안내 및 사진 출처</button>'
  L.querySelector('.sourceLink').innerHTML=html('@info@지도 안내 및 사진 출처')
- L.querySelector('.sourceLink').before(listFooter)
+ L.querySelector(library?'.filterbar':'.sourceLink').before(listFooter)
  rows();L.scrollTop=0;layoutList();fit()
 }
 function photoOf(p){
