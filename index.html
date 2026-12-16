@@ -692,8 +692,18 @@ function cancelPick(){picking=false;draft=null;document.body.classList.remove('p
 function confirmPoint(){if(!draft)return;const [x,y]=draft;cancelPick();edit(-1,x,y)}
 function edit(k,x,y){
  let p=P[k]||[library?-1:day,'',x,y,library?'':'17:00',category||'기타',-1,'']
- modal(k<0?'장소 추가':p[0]<0?'장소 편집':'일정 편집',(k<0?'<a class="btn wide" target="_blank" rel="noopener" href="'+googleLink(coordinates(x,y))+'">'+html('@map-pin@선택한 위치를 구글 지도에서 확인')+'</a>':'')+'<form id="editor"><label>장소 이름<input name="title" required maxlength="36" value="'+esc(p[1])+'"></label><div class="flex"><label>방문일<select name="d">'+(library?'<option value="-1">일정 미정</option>':'')+T.map((_,i)=>'<option value="'+i+'" '+(p[0]===i?'selected':'')+'>'+(i+1)+'일차</option>').join('')+'</select></label><label>시간<input name="t" type="time" required value="'+p[4]+'"></label></div><label>카테고리<input list="catList" name="cat" maxlength="15" value="'+esc(p[5])+'"><datalist id="catList">'+[...new Set([...groups(),'맛집','카페','숙소','쇼핑','기타',...P.map(q=>q[5])])].map(c=>'<option value="'+esc(c)+'"></option>').join('')+'</datalist></label><label>메모<input name="note" maxlength="200" value="'+esc(p[7])+'"></label><button class="wide btn primary">저장</button></form>'+(k>=0&&p[0]>=0?'<button class="wide btn" id="unschedule">일정에서만 빼기</button>':'')+(k>=0&&library?'<button class="wide danger" id="del">갈 곳 리스트에서 삭제</button>':''))
+ modal(k<0?'장소 추가':p[0]<0?'장소 편집':'일정 편집',(k<0?'<a class="btn wide" target="_blank" rel="noopener" href="'+googleLink(coordinates(x,y))+'">'+html('@map-pin@선택한 위치를 구글 지도에서 확인')+'</a>':'')+'<form id="editor"><label>장소 이름<input name="title" required maxlength="36" value="'+esc(p[1])+'"></label><div class="flex"><label>방문일<select name="d">'+(library?'<option value="-1">일정 미정</option>':'')+T.map((_,i)=>'<option value="'+i+'" '+(p[0]===i?'selected':'')+'>'+(i+1)+'일차</option>').join('')+'</select></label><label>시간<input name="t" type="time" required value="'+p[4]+'"></label></div><label>카테고리<select name="cat"></select></label><label hidden>새 카테고리<input name="newCat" disabled required maxlength="15" placeholder="카테고리 이름 입력"></label><label>메모<input name="note" maxlength="200" value="'+esc(p[7])+'"></label><button class="wide btn primary">저장</button></form>'+(k>=0&&p[0]>=0?'<button class="wide btn" id="unschedule">일정에서만 빼기</button>':'')+(k>=0&&library?'<button class="wide danger" id="del">갈 곳 리스트에서 삭제</button>':''))
  const editor=$('#editor'),visit=editor.elements.d,time=editor.elements.t
+ const {cat,newCat}=editor.elements
+ const categories=new Set([...groups(),...P.map(q=>q[5]),'맛집','카페','숙소','쇼핑','기타'])
+ for(const name of categories)if(name)cat.add(new Option(name,name))
+ cat.add(new Option('직접 입력',''))
+ cat.value=p[5]||'기타'
+ cat.onchange=()=>{
+  newCat.parentElement.hidden=newCat.disabled=cat.value!==''
+  if(!newCat.disabled)newCat.focus()
+ }
+ newCat.oninput=()=>newCat.setCustomValidity(newCat.value.trim()?'':'카테고리 이름을 입력해 주세요.')
  const readPhoto=photoEditor(editor,p)
  function syncTime(){
   time.disabled=visit.value==='-1'
@@ -704,7 +714,7 @@ function edit(k,x,y){
  visit.onchange=syncTime;syncTime()
  if($('#unschedule'))$('#unschedule').onclick=()=>{p[0]=-1;p[4]='';selected=null;save()}
 
- $('#editor').onsubmit=e=>{e.preventDefault();let f=new FormData(e.target);if(!f.get('title').trim())return;const imageRef=readPhoto();if(imageRef===null)return;const d=+f.get('d');if(d>=0)day=d;let q=[d,f.get('title').trim(),p[2],p[3],f.get('t')||'',f.get('cat').trim()||'기타',imageRef,f.get('note')];if(k<0)P.push(q);else P[k]=q;selected=q;all=library;if(library){category='';query=''}save();$('#r'+idx(q)).scrollIntoView({block:'nearest'})}
+ $('#editor').onsubmit=e=>{e.preventDefault();let f=new FormData(e.target);if(!f.get('title').trim())return;const imageRef=readPhoto();if(imageRef===null)return;const d=+f.get('d');if(d>=0)day=d;let q=[d,f.get('title').trim(),p[2],p[3],f.get('t')||'',(f.get('cat')||f.get('newCat')).trim()||'기타',imageRef,f.get('note')];if(k<0)P.push(q);else P[k]=q;selected=q;all=library;if(library){category='';query=''}save();$('#r'+idx(q)).scrollIntoView({block:'nearest'})}
  if($('#del'))$('#del').onclick=()=>{if(confirm(p[1]+(p[0]<0?' 장소를 목록에서 삭제할까요?':' 장소를 목록과 일정에서 모두 삭제할까요?'))){P.splice(k,1);selected=null;save()}}
 }
 let temp,times
