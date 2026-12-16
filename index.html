@@ -32,6 +32,11 @@ header{background:#ffffff;border-color:#e7e7e7}h1{color:#114733}header>b{backgro
 .google #markers .marker{filter:drop-shadow(0 2px 3px #14202b55)}
 .google #markers .marker.active{filter:drop-shadow(0 2px 5px #14202b80)}
 @media(max-width:760px){.google #markers .marker b{font-size:11px}.google #markers .marker i{width:27px;height:27px}}
+.spot{pointer-events:auto;position:absolute;translate:-50% -50%;width:var(--size);height:var(--size);border:clamp(1px,calc(var(--size) * .14),3px) solid white;border-radius:50%;background:var(--dot);box-shadow:0 1px 4px #0007}
+.spot b{position:absolute;bottom:calc(50% + 14px);color:#222;background:white;font-size:13px;line-height:18px;padding:3px 7px;border-radius:7px;box-shadow:0 1px 5px #0003}
+.spot:hover,.spot:focus-visible,.spot.active{z-index:5;box-shadow:0 0 0 3px #ffffff99,0 2px 8px #0006}
+.spot.active b{background:var(--dot);color:white}
+@media(max-width:760px){.spot b{font-size:11px}}
 </style>
 <body><header><svg width="39" height="39" viewBox="0 0 44 44" fill="#bf233f"><path d="M2 13Q13 15 22 5Q31 15 42 13L38 19Q22 23 6 19Z"/><path fill="#11543e" d="M5 23Q22 26 39 23L36 28H8ZM10 29H34V38H26V32H18V38H10Z"/><path d="M5 38H39" stroke="#c49031" stroke-width="3" stroke-linecap="round"/></svg><h1>전주 여행</h1><b>2박 3일</b><button id="date" onclick="dates()"></button><button id="share" class="right" aria-label="공유하기" title="공유하기" onclick="shareTrip()">@share-2@</button></header>
 <main><aside><nav role="group" aria-label="여행 보기 전환"><button onclick="tab(0)">@calendar-days@일정표</button><button onclick="tab(1)">@bookmark@갈 곳 리스트</button></nav><div class="days"></div><div id="list"></div><div class="foot"><button class="btn" onclick="add()">@plus@장소 추가</button></div></aside>
@@ -83,7 +88,7 @@ function group(p){return new Map([['건축·명소','역사·문화'],['전시·
 const groups=()=>[...new Set([...ordered().map(group)])]
 function filters(){
  if(!groups().includes(category))category=''
- return '<div class="filterbar"><input id="search" placeholder="장소 또는 분류 검색" value="'+esc(query)+'" oninput="query=this.value;rows()"><select aria-label="카테고리" onchange="category=this.value;rows();L.scrollTop=0"><option value="">전체 카테고리</option>'+groups().map(c=>'<option '+(category===c?'selected':'')+' value="'+esc(c)+'">'+esc(c)+'</option>').join('')+'</select></div><div id="results"></div><button class="sourceLink" onclick="credits()">@info@지도 안내 및 사진 출처</button>'
+ return '<div class="filterbar"><input id="search" placeholder="장소 또는 분류 검색" value="'+esc(query)+'" oninput="query=this.value;filterChanged()"><select aria-label="카테고리" onchange="category=this.value;filterChanged()"><option value="">전체 카테고리</option>'+groups().map(c=>'<option '+(category===c?'selected':'')+' value="'+esc(c)+'">'+esc(c)+'</option>').join('')+'</select></div><div id="results"></div><button class="sourceLink" onclick="credits()">@info@지도 안내 및 사진 출처</button>'
 }
 function tab(t){if(library===!!t)return;category='';library=!!t;all=library;query='';selected=null;render()}
 function choose(i){day=i;library=all=false;selected=null;render()}
@@ -100,8 +105,10 @@ function render(){
 }
 function thumb(p){return p[6]<0?html('<div class="thumb">@map-pin@</div>'):'<img class="thumb" alt="" src="'+photos[p[6]]+'">'}
 function travel(a,b){let dist=Math.hypot(a[2]-b[2],a[3]-b[3])*1.38,car=dist>1800;return [car?'@car@차량':'@footprints@도보',Math.ceil(dist/(car?310:65))+(car?4:0)]}
+const filteredPlaces=()=>groups().filter(c=>!category||c===category).flatMap(c=>ordered().filter(p=>group(p)===c&&(p[1]+p[5]+c).includes(query.trim())))
+function filterChanged(){selected=null;rows();L.scrollTop=0;fit()}
 function rows(){
- let arr=library?groups().filter(c=>!category||c===category).flatMap(c=>ordered().filter(p=>group(p)===c&&(p[1]+p[5]+c).includes(query.trim()))):daily(day)
+ let arr=library?filteredPlaces():daily(day)
  $('#results').innerHTML=arr.map((p,i)=>{
  let k=idx(p),leg=''
  if(library&&(!i||group(arr[i-1])!==group(p)))leg='<h3 class="group">'+esc(group(p))+'<span>'+arr.filter(q=>group(q)===group(p)).length+'</span></h3>'
@@ -109,10 +116,12 @@ function rows(){
  return leg+'<div class="row '+(library?'saved ':'')+(selected===p?'active':'')+'" id="r'+k+'" onclick="focusPlace('+k+')" style="--dot:'+C[p[0]]+'">'+(library?'':'<span class="num">'+(i+1)+'</span>')+thumb(p)+'<div>'+(library?'<span class="badge">'+(p[0]+1)+'일차</span>':'<div class="time">'+p[4]+'</div>')+'<strong>'+esc(p[1])+'</strong><div class="meta">'+html(p[5].includes('맛집')?'@utensils@':'@map-pin@')+esc(p[5])+'</div></div><button class="right dots" aria-label="장소 상세 및 편집" onclick="event.stopPropagation();detail('+k+')">'+html('@ellipsis@')+'</button></div>'
  }).join('')||'<p class="dim" style="margin:24px 0">표시할 장소가 없어요.</p>'
 }
-function focusPlace(k){let p=P[k];if(selected===p){detail(k);return}selected=p;day=p[0];all=false;rows();fit()}
+function focusPlace(k){let p=P[k];if(selected===p){detail(k);return}selected=p
+ if(library){rows();cx=p[2];cy=p[3];level=Math.max(level,17);draw();return}
+ day=p[0];all=false;rows();fit()}
 function overview(){all=!all;selected=null;rows();fit()}
 function expand(){document.body.classList.toggle('big');$('#full').innerHTML=html(document.body.classList.contains('big')?'@minimize@':'@expand@');fit()}
-const visible=()=>all?ordered():daily(day)
+const visible=()=>library?filteredPlaces():all?ordered():daily(day)
 function gmTop(){return picking?$('#pickbar').offsetHeight:0}
 const gmScale=level=>256/1800*2**(level-14)
 let level=16
@@ -145,10 +154,24 @@ function draw(){
  z=gmScale(level)
  let X=x=>(x-cx)*z+w/2,Y=y=>(y-cy)*z+(h+(gmTop()))/2
  updateGoogle()
+ $('#overview').style.display=library?'none':''
+ $('#fit').title=library?'목록의 모든 장소 보기':'동선에 맞추기'
  $('#overview').innerHTML=html('@layers@'+(all?(day+1)+'일차만 보기':'전체 동선 보기'))
  let paths='',pins='',taken=[],mobile=w<570,compact=all&&z<.35
  function reserve(x,y,a,b){let ok=!taken.some(([u,v,c,d])=>Math.abs(x-u)<a+c&&Math.abs(y-v)<b+d);if(ok)taken.push([x,y,a,b]);return ok}
- for(let d of all?[0,1,2]:[day]){
+ if(library){
+  const points=filteredPlaces().map(p=>({p,x:X(p[2]),y:Y(p[3])}))
+  points.sort((a,b)=>Number(b.p===selected)-Number(a.p===selected))
+  for(const {x,y} of points)taken.push([x,y,9,9])
+  for(const point of points){
+   const {p,x,y}=point,name=p[1],active=selected===p
+   const distance=points.reduce((min,q)=>q===point?min:Math.min(min,Math.hypot(x-q.x,y-q.y)),Infinity)
+   const size=active?22:Math.round(Math.max(8,Math.min(mobile?16:19,distance*.85)))
+   const half=10+Math.min(10,name.length)*(mobile?5.5:6.5)
+   const show=active||(x>half&&x<w-half&&y>gmTop()+45&&distance>28&&reserve(x,y-28,half,14))
+   pins+='<button class="spot'+(active?' active':'')+'" style="left:'+x+'px;top:'+y+'px;--dot:'+C[p[0]]+';--size:'+size+'px" title="'+esc(name)+'" aria-label="'+esc(name)+'" onclick="'+(distance<20&&!active?'focusPlace':'detail')+'('+idx(p)+')">'+(show?'<b>'+esc(name.slice(0,10))+(name.length>10?'…':'')+'</b>':'')+'</button>'
+  }
+ }else for(let d of all?[0,1,2]:[day]){
  let arr=daily(d),points=arr.map(p=>X(p[2])+','+Y(p[3])).join(' ')
  for(let c of ['white',C[d]])paths+='<polyline points="'+points+'" fill="none" stroke="'+c+'" stroke-width="'+(c==='white'?8:4)+'" stroke-linecap="round" stroke-linejoin="round" '+(c==='white'?'':'stroke-dasharray="7 7"')+'/>'
  arr.forEach((p,i)=>{
@@ -178,6 +201,15 @@ M.onpointerup=e=>{
  const tap=Math.hypot(drag[0]-e.clientX,drag[1]-e.clientY)<5
  if(tap){cx=drag[2];cy=drag[3]}
  stopDragging()
+ if(tap&&library&&!picking){
+  const rect=M.getBoundingClientRect()
+  let nearby=null,limit=17
+  for(const p of filteredPlaces()){
+   const distance=Math.hypot(e.clientX-rect.left-rect.width/2-(p[2]-cx)*z,e.clientY-rect.top-rect.height/2-(p[3]-cy)*z)
+   if(distance<limit){limit=distance;nearby=p}
+  }
+  if(nearby)focusPlace(idx(nearby))
+ }
  if(!tap||!picking)return
  const b=$('#gm iframe').getBoundingClientRect()
  const x=e.clientX-b.left,y=e.clientY-b.top
@@ -203,7 +235,7 @@ function confirmPoint(){if(!draft)return;const [x,y]=draft;cancelPick();edit(-1,
 function edit(k,x,y){
  let p=P[k]||[day,'',x,y,'17:00','기타',-1,'']
  modal(k<0?'장소 추가':'일정 편집',(k<0?'<a class="btn wide" target="_blank" rel="noopener" href="'+googleLink(coordinates(x,y))+'">'+html('@map-pin@선택한 위치를 구글 지도에서 확인')+'</a>':'')+'<form id="editor"><label>장소 이름<input name="title" required maxlength="36" value="'+esc(p[1])+'"></label><div class="flex"><label>방문일<select name="d">'+T.map((_,i)=>'<option value="'+i+'" '+(p[0]===i?'selected':'')+'>'+(i+1)+'일차</option>').join('')+'</select></label><label>시간<input name="t" type="time" required value="'+p[4]+'"></label></div><label>카테고리<input list="catList" name="cat" maxlength="15" value="'+esc(p[5])+'"><datalist id="catList">'+[...new Set([...groups(),'맛집','카페','숙소','쇼핑','기타',...P.map(q=>q[5])])].map(c=>'<option value="'+esc(c)+'"></option>').join('')+'</datalist></label><label>메모<input name="note" maxlength="200" value="'+esc(p[7])+'"></label><button class="wide btn primary">저장</button></form>'+(k>=0?'<button class="wide danger" id="del">일정에서 삭제</button>':''))
- $('#editor').onsubmit=e=>{e.preventDefault();let f=new FormData(e.target);if(!f.get('title').trim())return;day=+f.get('d');let q=[day,f.get('title').trim(),p[2],p[3],f.get('t'),f.get('cat').trim()||'기타',p[6],f.get('note')];if(k<0)P.push(q);else P[k]=q;selected=q;library=all=false;save();$('#r'+idx(q)).scrollIntoView({block:'nearest'})}
+ $('#editor').onsubmit=e=>{e.preventDefault();let f=new FormData(e.target);if(!f.get('title').trim())return;day=+f.get('d');let q=[day,f.get('title').trim(),p[2],p[3],f.get('t'),f.get('cat').trim()||'기타',p[6],f.get('note')];if(k<0)P.push(q);else P[k]=q;selected=q;all=library;if(library){category='';query=''}save();$('#r'+idx(q)).scrollIntoView({block:'nearest'})}
  if(k>=0)$('#del').onclick=()=>{if(confirm(p[1]+' 일정을 삭제할까요?')){P.splice(k,1);selected=null;save()}}
 }
 let temp,times
