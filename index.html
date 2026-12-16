@@ -51,6 +51,18 @@ header{background:#ffffff;border-color:#e7e7e7}h1{color:#114733}header>b{backgro
 .placeMenu svg{width:17px;height:17px}
 body.joining main,body.joining header,body.joining dialog .right{visibility:hidden}
 body.joining{background:#f5f8f6}
+#list .foot{border:0;padding:20px 0 0}
+#list .sourceLink{margin-top:16px}
+@media(max-width:760px){
+ #list{overscroll-behavior-y:contain;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+ #list .days{position:sticky;top:0;z-index:4;margin:0 -16px;padding:9px 16px 8px;background:white}
+ #list .days.tucked{top:-52px}
+ #list section{margin-top:5px}
+ #list .foot button{height:42px}
+}
+@media(max-width:760px) and (prefers-reduced-motion:no-preference){
+ #list .days{transition:top .16s ease-out}
+}
 </style>
 <body><header><svg width="39" height="39" viewBox="0 0 44 44" fill="#bf233f"><path d="M2 13Q13 15 22 5Q31 15 42 13L38 19Q22 23 6 19Z"/><path fill="#11543e" d="M5 23Q22 26 39 23L36 28H8ZM10 29H34V38H26V32H18V38H10Z"/><path d="M5 38H39" stroke="#c49031" stroke-width="3" stroke-linecap="round"/></svg><h1>전주 여행</h1><b>2박 3일</b><button id="date" onclick="dates()"></button><button id="cloud" class="right" aria-label="공동 일정" onclick="cloudPanel()">@cloud-off@</button><button id="share" aria-label="공유하기" title="공유하기" onclick="shareTrip()">@share-2@</button></header>
 <main><aside><nav role="group" aria-label="여행 보기 전환"><button onclick="tab(0)">@calendar-days@일정표</button><button onclick="tab(1)">@bookmark@갈 곳 리스트</button></nav><div class="days"></div><div id="list"></div><div class="foot"><button class="btn" onclick="add()">@plus@장소 추가</button><button class="more" aria-label="여행 메뉴" onclick="tripMenu()"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button></div></aside>
@@ -352,6 +364,28 @@ function filters(){
 }
 function tab(t){if(library===!!t)return;category='';library=!!t;all=library;query='';selected=null;render()}
 function choose(i){day=i;library=all=false;selected=null;render()}
+const dayBar=$('.days'),listFooter=$('.foot'),mobileList=matchMedia('(max-width:760px)')
+let listAnchor=0
+function layoutList(){
+ dayBar.classList.remove('tucked')
+ if(mobileList.matches)L.prepend(dayBar)
+ else L.before(dayBar)
+ listAnchor=L.scrollTop
+}
+mobileList.addEventListener('change',layoutList)
+L.addEventListener('scroll',()=>{
+ if(library||!mobileList.matches)return
+ const y=Math.max(0,Math.min(L.scrollTop,L.scrollHeight-L.clientHeight))
+ const hidden=dayBar.classList.contains('tucked')
+ if(y<=1||hidden&&y<listAnchor-4){
+  dayBar.classList.remove('tucked')
+  listAnchor=y
+ }else if(!hidden&&y>listAnchor+8){
+  dayBar.classList.add('tucked')
+  listAnchor=y
+ }else listAnchor=hidden?Math.max(y,listAnchor):Math.min(y,listAnchor)
+},{passive:true})
+dayBar.addEventListener('focusin',()=>dayBar.classList.remove('tucked'))
 function render(){
  document.body.style.setProperty('--color',C[day]);document.body.style.setProperty('--pale',C[day]+'13')
  $('#date').innerHTML=html('@calendar-days@'+(data.date?dateAt(0)+' – '+dateAt(2):'날짜 설정')+'@chevron-down@')
@@ -361,7 +395,8 @@ function render(){
  $('.days').innerHTML=T.map((t,i)=>'<button style="--dot:'+C[i]+'" class="'+(i===day?'on':'')+'" onclick="choose('+i+')">'+(i+1)+'일차</button>').join('')
  L.innerHTML=library?filters():'<section><h2>'+T[day]+'</h2><small>· '+daily(day).length+'곳</small><button class="mini right" onclick="reorder()">'+html('@arrow-up-down@순서 편집')+'</button></section><div id="results"></div><button class="sourceLink" onclick="credits()">@info@지도 안내 및 사진 출처</button>'
  L.querySelector('.sourceLink').innerHTML=html('@info@지도 안내 및 사진 출처')
- rows();L.scrollTop=0;fit()
+ L.querySelector('.sourceLink').before(listFooter)
+ rows();L.scrollTop=0;layoutList();fit()
 }
 function photoOf(p){
  const src=p[6]<-1?data.images?.[p[6]]:photos[p[6]]
