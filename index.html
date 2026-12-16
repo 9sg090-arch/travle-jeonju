@@ -49,6 +49,8 @@ header{background:#ffffff;border-color:#e7e7e7}h1{color:#114733}header>b{backgro
 .placeMenu button{width:100%;height:42px;justify-content:flex-start;padding:0 12px;border-radius:8px;font-size:14px;gap:10px}
 .placeMenu button:hover,.placeMenu button:focus-visible{background:#edf6f0;color:#11543e}
 .placeMenu svg{width:17px;height:17px}
+body.joining main,body.joining header,body.joining dialog .right{visibility:hidden}
+body.joining{background:#f5f8f6}
 </style>
 <body><header><svg width="39" height="39" viewBox="0 0 44 44" fill="#bf233f"><path d="M2 13Q13 15 22 5Q31 15 42 13L38 19Q22 23 6 19Z"/><path fill="#11543e" d="M5 23Q22 26 39 23L36 28H8ZM10 29H34V38H26V32H18V38H10Z"/><path d="M5 38H39" stroke="#c49031" stroke-width="3" stroke-linecap="round"/></svg><h1>전주 여행</h1><b>2박 3일</b><button id="date" onclick="dates()"></button><button id="cloud" class="right" aria-label="공동 일정" onclick="cloudPanel()">@cloud-off@</button><button id="share" aria-label="공유하기" title="공유하기" onclick="shareTrip()">@share-2@</button></header>
 <main><aside><nav role="group" aria-label="여행 보기 전환"><button onclick="tab(0)">@calendar-days@일정표</button><button onclick="tab(1)">@bookmark@갈 곳 리스트</button></nav><div class="days"></div><div id="list"></div><div class="foot"><button class="btn" onclick="add()">@plus@장소 추가</button><button class="more" aria-label="여행 메뉴" onclick="tripMenu()"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button></div></aside>
@@ -98,6 +100,11 @@ let day=0,all=false,library=false,selected=null,picking=false,cx=4994,cy=5660,z=
 const endpoint='https://wjvcbahymarovgnpmcvn.supabase.co/rest/v1/rpc/jeonju_sync'
 const publicApiKey='sb_publishable_Hv8m867AIYkuOfbv_gW0Kw_l5XQMlVR'
 const ownerPreview=false
+const siteURL='https://travle-jeonju.vercel.app/'
+const hosted=location.origin===new URL(siteURL).origin
+const inviteURL=code=>siteURL+'#join='+code
+const invited=new URLSearchParams(location.hash.slice(1)).get('join')
+if(invited&&hosted)history.replaceState(null,'',location.pathname)
 const syncKey=key+'-sync-v1'
 function serializePlan(v){
  const images={}
@@ -108,6 +115,7 @@ const snapshot=()=>serializePlan(data)
 const validPlan=v=>v&&typeof v.date==='string'&&/^(\d{4}-\d\d-\d\d)?$/.test(v.date)&&Array.isArray(v.places)&&v.places.length<=500&&v.places.every(p=>Array.isArray(p)&&p.length===8&&[-1,0,1,2].includes(p[0])&&[1,4,5,7].every(i=>typeof p[i]==='string')&&[2,3,6].every(i=>Number.isFinite(p[i]))&&/^(([01]\d|2[0-3]):[0-5]\d)?$/.test(p[4]))
 let session=null,writing=false,checking=false,issue='',stateLabel='',changed=0,storageOK=true
 try{session=JSON.parse(localStorage.getItem(syncKey))}catch{}
+let baseRows=session&&!session.pending?P.map(p=>JSON.stringify(p)):null
 function statusText(label,error=false){
  stateLabel=label
  const btn=$('#cloud')
@@ -152,6 +160,7 @@ function connected(){
 }
 function usePlan(result){
  data.images=result.plan.images||{};data.date=result.plan.date;P.splice(0,P.length,...result.plan.places)
+ baseRows=P.map(p=>JSON.stringify(p))
  session.version=result.revision;session.pending=false;issue='';selected=null;changed++
  persist();connected();render()
 }
@@ -169,9 +178,22 @@ async function pushPlan(){
    if(session!==current)return
    if(r.conflict){
     const latest=await remote(current.code)
-    if(serializePlan(latest.plan)!==body){markConflict();return}
+    if(session!==current)return
+    if(serializePlan(latest.plan)!==body){
+     // Only append new places when all previously loaded rows are unchanged locally.
+     if(!baseRows||snapshot()!==body||D.open||picking||P.length<=baseRows.length||
+        !baseRows.every((row,i)=>row===JSON.stringify(P[i]))||data.date!==latest.plan.date){markConflict();return}
+     const additions=P.slice(baseRows.length).filter(a=>!latest.plan.places.some(b=>JSON.stringify(a)===JSON.stringify(b)))
+     if(additions.some(a=>a[6]<-1&&latest.plan.images?.[a[6]]&&latest.plan.images[a[6]]!==data.images[a[6]])){markConflict();return}
+     baseRows=latest.plan.places.map(p=>JSON.stringify(p))
+     P.splice(0,P.length,...latest.plan.places,...additions)
+     data.images={...data.images,...latest.plan.images}
+     current.version=latest.revision;current.pending=additions.length>0
+     persist();render();continue
+    }
     r.revision=latest.revision
    }
+   baseRows=JSON.parse(body).places.map(p=>JSON.stringify(p))
    current.version=r.revision;current.pending=snapshot()!==body
    persist()
   }
@@ -181,13 +203,13 @@ async function pushPlan(){
 }
 let firstRead=true
 async function refreshCloud(){
- if(!session||checking||writing||issue==='conflict'||picking||D.open||document.hidden)return
+ if(drag||wheelBase||document.querySelector('.placeMenu:popover-open')||!session||checking||writing||issue==='conflict'||picking||D.open||document.hidden)return
  if(session.pending){pushPlan();return}
  const current=session,n=changed
  checking=true
  try{
   const r=await remote(current.code,null,firstRead?null:current.version)
-  if(session!==current||changed!==n||D.open||picking||writing)return
+  if(session!==current||changed!==n||D.open||picking||writing||drag||wheelBase)return
   const fetchPhotos=firstRead&&r.revision===current.version&&r.plan&&P.some(p=>p[6]<-1&&!data.images?.[p[6]])
   firstRead=false
   if((r.revision>current.version||fetchPhotos)&&r.plan)usePlan(r)
@@ -211,13 +233,29 @@ async function connectPlan(code,auto=false){
   const local=snapshot(),same=result.plan&&serializePlan(result.plan)===local
   const start=serializePlan(initial)
   function finish(upload){
-   if(!upload&&!same&&!backup())return
+   if(!upload&&!same&&hadLocal&&local!==start&&!backup())return
    session={code,version:result.revision,pending:upload};issue=''
+   document.body.classList.remove('joining')
    D.close()
    if(upload){persist();pushPlan()}else usePlan(result)
   }
   if(!result.plan){finish(true);return}
-  if(same||local===start&&typeof initial.id==='string'&&!hadLocal){finish(false);return}
+  if(same||!session&&local===start&&(!hadLocal||hosted)){finish(false);return}
+  if(hosted&&!session){
+   const extras=P.filter(a=>![...initial.places,...result.plan.places].some(b=>a[1]===b[1]&&a[2]===b[2]&&a[3]===b[3]))
+   const canAdd=extras.length&&extras.every(a=>a[6]>=-1||!result.plan.images?.[a[6]])
+   modal('이 기기의 일정이 달라요','<p>이 기기 '+P.length+'곳 · 공동 일정 '+result.plan.places.length+'곳</p><p>기존 장소의 시간과 메모는 공동 일정을 따릅니다. 이 기기에서 따로 수정한 내용은 먼저 백업해 주세요.</p>'+(canAdd?'<button class="btn wide primary" id="addExtras">새 장소 '+extras.length+'곳도 함께 저장</button>':'')+'<button class="btn wide" id="pullPlan">공동 일정만 불러오기</button><button class="btn wide" onclick="downloadTrip()">이 기기 일정 백업</button>')
+   $('#pullPlan').onclick=()=>finish(false)
+   if(canAdd)$('#addExtras').onclick=()=>{
+    if(!backup())return
+    baseRows=result.plan.places.map(p=>JSON.stringify(p))
+    data.date=result.plan.date;data.images={...data.images,...result.plan.images}
+    P.splice(0,P.length,...result.plan.places,...extras)
+    data.images=JSON.parse(snapshot()).images
+    finish(true);render()
+   }
+   return
+  }
   statusText('일정 선택 필요',true)
   modal('저장된 일정이 달라요','<p>기기 '+P.length+'곳 · 공동 일정 '+result.plan.places.length+'곳</p><p>공동 일정을 불러오면 현재 기기 일정은 백업됩니다. 기기 일정으로 교체하면 친구에게도 변경 내용이 반영됩니다.</p><button class="btn wide" onclick="downloadTrip()">기기 일정 HTML 백업</button><button class="btn wide primary" id="pullPlan">공동 일정 불러오기</button><button class="btn wide" id="sendPlan">기기 일정으로 공동 일정 교체</button>')
   $('#pullPlan').onclick=()=>finish(false)
@@ -232,36 +270,46 @@ async function ownerConnect(){
   const r=await fetch('/owner-connect',{method:'POST',headers:{'X-Trip-Request':'connect'},cache:'no-store'})
   if(!r.ok)throw Error()
   const code=await r.text()
+  if(location.search==='?join=1'&&/^[a-f0-9]{64}$/.test(code)){location.replace(inviteURL(code));return}
   if(!session)await connectPlan(code,true)
  }catch{statusText('연결 실패 · 기기에만 저장',true)}
 }
-async function showCode(){
- const code=session.code
- modal('친구 초대','<p>이 코드를 가진 사람은 일정 전체를 보고 수정할 수 있어요. 신뢰하는 친구에게만 보내세요.</p><input readonly id="invite" aria-label="공동 편집 코드"><button class="btn primary wide" id="copyCode">코드 복사</button><p>친구는 같은 플래너에서 구름 아이콘을 누르고 코드를 붙여 넣으면 됩니다.</p>')
- $('#invite').value=code
- $('#copyCode').onclick=async()=>{try{await navigator.clipboard.writeText(code);$('#copyCode').textContent='복사 완료'}catch{$('#invite').select();$('#copyCode').textContent='선택한 코드를 복사하세요'}}
+function showCode(){
+ if(!session)return cloudPanel()
+ modal('공동 일정 공유','<p>이 링크로 들어오면 같은 일정에 연결돼요. 장소를 추가하거나 수정하면 두 사람에게 반영됩니다.</p><input id="invite" readonly aria-label="공동 편집 초대 링크"><button class="btn primary wide" id="copyCode">초대 링크 복사</button><p class="dim">링크를 가진 사람은 사진과 일정 전체를 보고 수정하거나 삭제할 수 있어요. 함께 여행하는 친구에게만 보내세요.</p><button class="btn wide" onclick="cloudPanel()">공동 일정 관리</button><button class="btn wide" onclick="downloadTrip()">HTML 백업 저장</button><button class="btn wide" onclick="copyTrip(this)">일정 텍스트 복사</button>')
+ const link=inviteURL(session.code)
+ $('#invite').value=link
+ $('#copyCode').onclick=async()=>{try{await navigator.clipboard.writeText(link);$('#copyCode').textContent='링크 복사 완료'}catch{$('#invite').select();$('#copyCode').textContent='선택한 링크를 복사하세요'}}
 }
 function cloudPanel(){
  if(!session){
-  modal('공동 일정 연결','<p>친구에게 받은 편집 코드를 입력하면 갈 곳 리스트와 일정표가 함께 저장됩니다.</p>'+(ownerPreview?'<button class="btn wide" onclick="D.close();ownerConnect()">내 Supabase 일정 연결</button>':'')+'<form id="connectForm"><label>공동 편집 코드<input name="code" autocomplete="off" required type="password" placeholder="64자리 코드"></label><p class="danger" id="connectError"></p><button class="btn primary wide">연결하기</button></form><p class="dim">연결 전에는 이 기기에만 저장됩니다. 공용 기기에서는 사용 후 연결을 끊으세요.</p>')
-  $('#connectForm').onsubmit=e=>{e.preventDefault();connectPlan(e.target.elements.code.value.trim())}
+  if(hosted)document.body.classList.add('joining')
+  modal('공동 일정 연결','<p>초대 링크를 열거나 아래에 붙여 넣으세요. 연결하면 갈 곳 리스트와 일정표가 자동으로 저장됩니다.</p>'+(ownerPreview?'<button class="btn wide" onclick="D.close();ownerConnect()">내 Supabase 일정 연결</button>':'')+'<form id="connectForm"><label>공동 편집 코드<input name="code" autocomplete="off" required type="password" placeholder="초대 링크 또는 편집 코드"></label><p class="danger" id="connectError"></p><button class="btn primary wide">연결하기</button></form><p class="dim">한 번 연결하면 이 브라우저에서 다음에도 같은 일정을 열 수 있어요.</p>')
+  $('#connectForm').onsubmit=e=>{e.preventDefault();connectPlan(e.target.elements.code.value.trim().split('#join=').pop())}
   return
  }
- modal('공동 일정','<p id="cloudState" role="status">'+esc(stateLabel)+'</p><p>갈 곳 리스트와 일정표를 함께 저장합니다. 화면을 열어 두면 약 15초마다 변경 내용을 확인합니다.</p>'+(issue==='conflict'?'<p>기기와 서버의 변경 사항이 겹쳤습니다. 기기 일정을 먼저 백업한 후 사용할 일정을 선택하세요.</p><button class="btn wide" onclick="downloadTrip()">기기 일정 HTML 백업</button><button class="btn primary wide" id="resolve">일정 비교 및 선택</button>':'<button class="btn wide primary" onclick="showCode()">친구 초대 · 편집 코드 보기</button><button class="btn wide" onclick="D.close();refreshCloud()">지금 동기화</button>')+'<button class="wide danger" id="disconnect">이 기기 연결 끊기</button>')
+ modal('공동 일정','<p id="cloudState" role="status">'+esc(stateLabel)+'</p><p>갈 곳 리스트와 일정표를 함께 저장합니다. 화면을 열어 두면 약 3초마다 변경 내용을 확인합니다.</p>'+(issue==='conflict'?'<p>기기와 서버의 변경 사항이 겹쳤습니다. 기기 일정을 먼저 백업한 후 사용할 일정을 선택하세요.</p><button class="btn wide" onclick="downloadTrip()">기기 일정 HTML 백업</button><button class="btn primary wide" id="resolve">일정 비교 및 선택</button>':'<button class="btn wide primary" onclick="showCode()">친구 초대 링크 만들기</button><button class="btn wide" onclick="D.close();refreshCloud()">지금 동기화</button>')+'<button class="wide danger" id="disconnect">이 기기 연결 끊기</button>')
  if($('#resolve'))$('#resolve').onclick=()=>{D.close();connectPlan(session.code,true)}
  $('#disconnect').onclick=()=>{
   if(writing||checking){alert('동기화 후 다시 시도해 주세요.');return}
   if(!confirm('이 기기에서 연결을 끊을까요? 서버 일정은 유지되며 현재 일정 사본은 이 브라우저에 남습니다.'))return
-  session=null;issue='';persist();try{localStorage.setItem(syncKey+'-off','1')}catch{}D.close();statusText('이 기기에만 저장')
+  session=null;issue='';persist();try{localStorage.setItem(syncKey+'-off','1')}catch{}D.close();if(hosted){try{localStorage.removeItem(key)}catch{}location.reload();return}statusText('이 기기에만 저장')
  }
 }
 function beginCloud(){
- if(session){statusText('공동 일정 확인 중');refreshCloud()}
+ if(ownerPreview&&location.search==='?join=1'){ownerConnect();return}
+ if(hosted){
+  D.addEventListener('close',()=>{if(!session&&!D.open)cloudPanel()})
+ }
+ if(hosted&&!session){
+  cloudPanel()
+  if(invited)connectPlan(invited)
+ }else if(session){statusText('공동 일정 확인 중');refreshCloud()}
  else{
   statusText('이 기기에만 저장 · 공동 일정 연결')
   if(ownerPreview){try{if(localStorage.getItem(syncKey+'-off')!=='1')ownerConnect()}catch{ownerConnect()}}
  }
- setInterval(refreshCloud,15000)
+ setInterval(refreshCloud,3000)
  window.addEventListener('online',refreshCloud)
  document.addEventListener('visibilitychange',refreshCloud)
 }
@@ -605,7 +653,7 @@ function applyOrder(){let slots=P.map((p,i)=>p[0]===day?i:-1).filter(i=>i>=0);te
 function tripMenu(){
  modal('여행 메뉴','<button class="btn wide" onclick="D.close();cloudPanel()">공동 일정</button><button class="btn wide" onclick="D.close();dates()">여행 날짜 설정</button><button class="btn wide" onclick="D.close();shareTrip()">공유하기</button>')
 }
-function shareTrip(){modal('친구와 공유하기','<button class="btn wide primary" onclick="cloudPanel()">'+html('@cloud@공동 일정 관리 및 초대')+'</button><p>현재 일정과 구글 지도 연결이 담긴 HTML 파일을 저장해서 친구에게 보내세요. 지도를 보려면 인터넷에 연결해 브라우저에서 열어 주세요.</p><button class="wide btn primary" onclick="downloadTrip()">'+html('@download@여행 일정 HTML 저장')+'</button><button class="wide btn" onclick="copyTrip(this)">'+html('@copy@일정 텍스트 복사')+'</button><p class="dim">파일에는 직접 추가한 사진도 포함됩니다. 편집 코드는 포함되지 않아요. 함께 수정하려면 별도로 편집 코드를 공유하세요.</p>')}
+function shareTrip(){if(session)return showCode();if(hosted)return cloudPanel();modal('친구와 공유하기','<button class="btn wide primary" onclick="cloudPanel()">'+html('@cloud@공동 일정 관리 및 초대')+'</button><p>현재 일정과 구글 지도 연결이 담긴 HTML 파일을 저장해서 친구에게 보내세요. 지도를 보려면 인터넷에 연결해 브라우저에서 열어 주세요.</p><button class="wide btn primary" onclick="downloadTrip()">'+html('@download@여행 일정 HTML 저장')+'</button><button class="wide btn" onclick="copyTrip(this)">'+html('@copy@일정 텍스트 복사')+'</button><p class="dim">파일에는 직접 추가한 사진도 포함됩니다. 편집 코드는 포함되지 않아요. 함께 수정하려면 별도로 편집 코드를 공유하세요.</p>')}
 const clean=document.documentElement.cloneNode(true)
 function downloadTrip(){let doc=clean.cloneNode(true);const script=doc.querySelector('script:not([type])');script.textContent=script.textContent.replace('const ownerPreview='+'true','const ownerPreview=false');doc.querySelector('#state').textContent=JSON.stringify({...data,id:Date.now()}).replaceAll('<','\\u003c');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['<!doctype html>',doc.outerHTML],{type:'text/html;charset=utf-8'}));a.download='전주 여행-2박3일.html';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
 async function copyTrip(btn){let s='전주 여행 · 2박 3일\n'+T.map((t,i)=>'\n'+(i+1)+'일차 '+(data.date?dateAt(i):'')+' '+t+'\n'+daily(i).map(p=>p[4]+' '+p[1]+(p[7]?' — '+p[7]:'')).join('\n')).join('\n');try{await navigator.clipboard.writeText(s);btn.textContent='복사 완료'}catch{let a=document.createElement('textarea');a.value=s;D.append(a);a.select();btn.textContent=document.execCommand('copy')?'복사 완료':'아래 내용을 복사하세요'}}
