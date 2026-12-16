@@ -396,7 +396,7 @@ function fit(){
  }
  draw()
 }
-function zoom(r){level=Math.max(10,Math.min(20,level+(r>1?1:-1)));draw()}
+function zoom(r){if(!drag){level=limitZoom(level+(r>1?1:-1));draw()}}
 function coordinates(x,y){
  const lon=(13976+x/1800)/16384*360-180
  const lat=Math.atan(Math.sinh(Math.PI*(1-2*(6441+y/1800)/16384)))*180/Math.PI
@@ -406,7 +406,13 @@ function googleLink(q){return 'https://www.google.com/maps/search/?api=1&query='
 function updateGoogle(){
  const point=coordinates(cx,cy),frame=$('#gm iframe')
  const url='https://maps.google.com/maps?hl=ko&ll='+point+'&z='+level+'&output=embed'
- if(!drag&&frame.getAttribute('src')!==url)frame.src=url
+ const base=drag?.base||wheelBase
+ if(base){
+  frame.style.transform='translate('+((base.cx-cx)*z)+'px,'+((base.cy-cy)*z)+'px) scale('+2**(level-base.level)+')'
+  return
+ }
+ frame.style.transform=''
+ if(frame.getAttribute('src')!==url)frame.src=url
 }
 let draft=null
 function draw(){
@@ -452,15 +458,74 @@ function draw(){
  }
  $('#lines').innerHTML=paths;$('#markers').innerHTML=pins
 }
-M.onpointerdown=e=>{if(e.target.closest('button,.float,a'))return;M.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,cx,cy]}
-M.onpointermove=e=>{if(!drag)return;{$('#gm iframe').style.transform='translate('+(e.clientX-drag[0])+'px,'+(e.clientY-drag[1])+'px)'}cx=drag[2]-(e.clientX-drag[0])/z;cy=drag[3]-(e.clientY-drag[1])/z;draw()}
-function stopDragging(){drag=null;{$('#gm iframe').style.transform='';draw()}}
-M.onpointercancel=stopDragging
-M.onpointerup=e=>{
- if(!drag)return
- const tap=Math.hypot(drag[0]-e.clientX,drag[1]-e.clientY)<5
- if(tap){cx=drag[2];cy=drag[3]}
- stopDragging()
+const pointers=new Map()
+let wheelBase=null,wheelTimer,wheelDelta=0
+const viewState=()=>({cx,cy,level})
+const limitZoom=n=>Math.max(10,Math.min(20,n))
+function mapOffset(x,y){
+ const rect=$('#gm').getBoundingClientRect()
+ return {x:x-rect.left-rect.width/2,y:y-rect.top-rect.height/2}
+}
+// Keep the geographic point under the cursor or pinch midpoint fixed.
+function moveView(start,from,to,next){
+ level=limitZoom(next)
+ cx=start.cx+from.x/gmScale(start.level)-to.x/gmScale(level)
+ cy=start.cy+from.y/gmScale(start.level)-to.y/gmScale(level)
+ draw()
+}
+function finishWheel(){
+ clearTimeout(wheelTimer)
+ wheelBase=null;wheelDelta=0;updateGoogle()
+}
+M.addEventListener('wheel',e=>{
+ if(!e.deltaY||e.target.closest('#pickbar'))return
+ e.preventDefault()
+ if(drag)return
+ const delta=e.deltaY*(e.deltaMode===1?32:e.deltaMode===2?100:e.ctrlKey?4:1)
+ if(delta*wheelDelta<0)wheelDelta=0
+ wheelDelta+=delta
+ const point=mapOffset(e.clientX,e.clientY)
+ if(!wheelBase||Math.abs(wheelDelta)>=80){
+  wheelBase??=viewState()
+  moveView(viewState(),point,point,level-Math.sign(wheelDelta))
+  wheelDelta=0
+ }
+ clearTimeout(wheelTimer)
+ wheelTimer=setTimeout(finishWheel,140)
+},{passive:false})
+function fingers(){
+ const [a,b=a]=pointers.values()
+ return {...mapOffset((a.x+b.x)/2,(a.y+b.y)/2),span:Math.max(10,Math.hypot(a.x-b.x,a.y-b.y))}
+}
+M.onpointerdown=e=>{
+ if(e.button!==0||e.target.closest('.float,#pickbar,a')||pointers.size>=2)return
+ if(wheelBase)finishWheel()
+ pointers.set(e.pointerId,{x:e.clientX,y:e.clientY})
+ if(!drag)drag={base:viewState(),tap:true,pin:e.target.closest('#markers button')}
+ if(pointers.size===2)drag.tap=false
+ if(!drag.pin||!drag.tap)for(const id of pointers.keys())M.setPointerCapture(id)
+ drag.start=viewState();drag.from=fingers()
+}
+M.onpointermove=e=>{
+ if(!pointers.has(e.pointerId))return
+ pointers.set(e.pointerId,{x:e.clientX,y:e.clientY})
+ const to=fingers(),from=drag.from
+ if(drag.tap&&Math.hypot(to.x-from.x,to.y-from.y)<5)return
+ if(drag.tap&&drag.pin)M.setPointerCapture(e.pointerId)
+ drag.tap=false
+ moveView(drag.start,from,to,drag.start.level+Math.log2(to.span/from.span))
+}
+function releaseMap(e){
+ if(!pointers.has(e.pointerId))return
+ if(pointers.size===2){
+  const mid=fingers()
+  moveView(viewState(),mid,mid,Math.round(level))
+ }
+ pointers.delete(e.pointerId)
+ if(pointers.size){drag.start=viewState();drag.from=fingers();return}
+ const tap=drag.tap&&e.type==='pointerup'&&!drag.pin
+ drag=null
+ updateGoogle()
  if(tap&&library&&!picking){
   const rect=M.getBoundingClientRect()
   let nearby=null,limit=17
@@ -479,6 +544,8 @@ M.onpointerup=e=>{
  $('#instruction').textContent='위치를 다시 눌러 바꿀 수 있어요'
  draw()
 }
+M.onpointerup=M.onpointercancel=releaseMap
+M.onlostpointercapture=e=>{if(e.target===M)releaseMap(e)}
 function modal(title,body){D.innerHTML='<div class="flex"><h2>'+esc(title)+'</h2><button class="right" aria-label="닫기" onclick="D.close()">'+html('@x@')+'</button></div>'+body;D.showModal();D.scrollTop=0}
 D.onclick=e=>{if(e.target===D){let r=D.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)D.close()}}
 function dates(){modal('여행 날짜 설정','<form onsubmit="event.preventDefault();data.date=this.start.value;save()"><label>출발일<input type="date" name="start" value="'+data.date+'"></label><p>출발일부터 2박 3일로 설정됩니다.</p><button class="btn wide primary">저장</button></form>')}
