@@ -42,7 +42,13 @@ header{background:#ffffff;border-color:#e7e7e7}h1{color:#114733}header>b{backgro
 #cloud{width:38px;height:40px;color:#757575;border-radius:8px;position:relative}#cloud.linked{color:#11543e}#cloud.warn{color:#bf233f}#cloud.warn:after{content:'';position:absolute;right:5px;top:6px;background:#bf233f;border-radius:100%;width:6px;height:6px}#cloud svg{height:21px;width:21px}#share{margin-left:0}#cloud:hover{background:#f4f6f5}
 
 #syncToast{position:fixed;left:50%;transform:translateX(-50%);bottom:76px;z-index:8;background:#183e30;color:white;border-radius:15px;padding:7px 15px;white-space:nowrap;font-size:12px;pointer-events:none;box-shadow:0 2px 8px #0002}
-#editor .photoField{display:flex;gap:14px;align-items:center;margin-top:16px}#sample{width:78px;height:72px;display:grid;place-items:center;flex:none;background:#edf3ef;color:#11543e;cursor:pointer;border-radius:10px}#sample img{width:100%;height:72px;object-fit:cover;margin:0}#sample svg{width:26px;height:26px}#pickPhoto{height:34px;font-size:13px;padding:0 12px}#removePhoto{margin-left:12px;font-size:13px}#photoTip{margin-top:6px;color:#666;font-size:12px}.picEdit{position:relative;flex:none}.picEdit:after{content:'+';position:absolute;bottom:-3px;right:-3px;background:#11543e;color:white;border-radius:50%;width:17px;height:17px;border:2px solid white;font:bold 14px/17px Arial}.picEdit:has(img):not(:hover):after{display:none}.picEdit svg{pointer-events:none}
+#editor .photoField{display:flex;gap:14px;align-items:center;margin-top:16px}#sample{width:78px;height:72px;display:grid;place-items:center;flex:none;background:#edf3ef;color:#11543e;cursor:pointer;border-radius:10px}#sample img{width:100%;height:72px;object-fit:cover;margin:0}#sample svg{width:26px;height:26px}#pickPhoto{height:34px;font-size:13px;padding:0 12px}#removePhoto{margin-left:12px;font-size:13px}#photoTip{margin-top:6px;color:#666;font-size:12px}.pinTarget{flex:none;border-radius:10px}
+.row .dots{flex:none;width:36px;height:40px;border-radius:9px;color:#676d69}
+.row .dots:hover,.row:has(:popover-open) .dots{background:#eef4f0;color:#11543e}
+.placeMenu{position:fixed;inset:auto;margin:0;padding:4px;width:144px;border:1px solid #e4e7e5;background:white;border-radius:12px;box-shadow:0 5px 20px #10271d22}
+.placeMenu button{width:100%;height:42px;justify-content:flex-start;padding:0 12px;border-radius:8px;font-size:14px;gap:10px}
+.placeMenu button:hover,.placeMenu button:focus-visible{background:#edf6f0;color:#11543e}
+.placeMenu svg{width:17px;height:17px}
 </style>
 <body><header><svg width="39" height="39" viewBox="0 0 44 44" fill="#bf233f"><path d="M2 13Q13 15 22 5Q31 15 42 13L38 19Q22 23 6 19Z"/><path fill="#11543e" d="M5 23Q22 26 39 23L36 28H8ZM10 29H34V38H26V32H18V38H10Z"/><path d="M5 38H39" stroke="#c49031" stroke-width="3" stroke-linecap="round"/></svg><h1>전주 여행</h1><b>2박 3일</b><button id="date" onclick="dates()"></button><button id="cloud" class="right" aria-label="공동 일정" onclick="cloudPanel()">@cloud-off@</button><button id="share" aria-label="공유하기" title="공유하기" onclick="shareTrip()">@share-2@</button></header>
 <main><aside><nav role="group" aria-label="여행 보기 전환"><button onclick="tab(0)">@calendar-days@일정표</button><button onclick="tab(1)">@bookmark@갈 곳 리스트</button></nav><div class="days"></div><div id="list"></div><div class="foot"><button class="btn" onclick="add()">@plus@장소 추가</button><button class="more" aria-label="여행 메뉴" onclick="tripMenu()"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button></div></aside>
@@ -290,7 +296,7 @@ function photoOf(p){
 }
 function thumb(p){
  const src=photoOf(p)
- return src?'<img class="thumb" alt="" src="'+src+'">':html('<div class="thumb">@image-plus@</div>')
+ return src?'<img class="thumb" alt="" src="'+src+'">':html('<div class="thumb">@map-pin@</div>')
 }
 async function smallerPhoto(file){
  const img=new Image(),url=URL.createObjectURL(file)
@@ -353,12 +359,26 @@ function rows(){
  let k=idx(p),leg=''
  if(library&&(!i||group(arr[i-1])!==group(p)))leg='<h3 class="group">'+esc(group(p))+'<span>'+arr.filter(q=>group(q)===group(p)).length+'</span></h3>'
  if(!library&&i){let [type,min]=travel(arr[i-1],p);leg=html('<div class="leg">'+type+' 약 '+min+'분</div>')}
- return leg+'<div class="row '+(library?'saved ':'')+(selected===p?'active':'')+'" id="r'+k+'" onclick="focusPlace('+k+')" style="--dot:'+colorOf(p)+'">'+(library?'':'<span class="num">'+(i+1)+'</span>')+'<button class="picEdit" aria-label="사진 편집" onclick="event.stopPropagation();edit('+k+')">'+thumb(p)+'</button><div>'+(library?'<span class="badge '+(p[0]<0?'pending':'')+'">'+when(p)+'</span>':'<div class="time">'+p[4]+'</div>')+'<strong>'+esc(p[1])+'</strong><div class="meta">'+html(p[5].includes('맛집')?'@utensils@':'@map-pin@')+esc(p[5])+'</div></div>'+(library&&p[0]<0?'<button class="quick right" onclick="event.stopPropagation();schedule('+k+')">일정에 추가</button>':'')+'<button class="right dots" aria-label="장소 상세 및 편집" onclick="event.stopPropagation();detail('+k+')">'+html('@ellipsis@')+'</button></div>'
+ return leg+'<div class="row '+(library?'saved ':'')+(selected===p?'active':'')+'" id="r'+k+'" onclick="focusPlace('+k+')" style="--dot:'+colorOf(p)+'">'+(library?'':'<span class="num">'+(i+1)+'</span>')+'<button class="pinTarget" aria-label="'+esc(p[1])+' 지도에서 보기">'+thumb(p)+'</button><div>'+(library?'<span class="badge '+(p[0]<0?'pending':'')+'">'+when(p)+'</span>':'<div class="time">'+p[4]+'</div>')+'<strong>'+esc(p[1])+'</strong><div class="meta">'+html(p[5].includes('맛집')?'@utensils@':'@map-pin@')+esc(p[5])+'</div></div>'+(library&&p[0]<0?'<button class="quick right" onclick="event.stopPropagation();schedule('+k+')">일정에 추가</button>':'')+'<button class="right dots" aria-label="'+esc(p[1])+' 더보기" popovertarget="actions'+k+'" onclick="event.stopPropagation();positionActions(this)">'+html('@ellipsis@')+'</button><div class="placeMenu" id="actions'+k+'" popover onclick="event.stopPropagation()"><button onclick="this.parentElement.hidePopover();detail('+k+')">'+html('@map-pin@자세히 보기')+'</button><button onclick="this.parentElement.hidePopover();edit('+k+')">'+html('@pencil@수정하기')+'</button></div></div>'
  }).join('')||'<p class="dim" style="margin:24px 0">표시할 장소가 없어요.</p>'
 }
-function focusPlace(k){let p=P[k];if(selected===p){detail(k);return}selected=p
- if(library){rows();cx=p[2];cy=p[3];level=Math.max(level,17);draw();return}
- day=p[0];all=false;rows();fit()}
+function positionActions(btn){
+ const menu=btn.popoverTargetElement,r=btn.getBoundingClientRect()
+ menu.style.right=Math.max(8,innerWidth-r.right)+'px'
+ const below=innerHeight-r.bottom>=100
+ menu.style.top=below?r.bottom+4+'px':'auto'
+ menu.style.bottom=below?'auto':innerHeight-r.top+4+'px'
+}
+function closeActions(){document.querySelector('.placeMenu:popover-open')?.hidePopover()}
+$('#list').addEventListener('scroll',closeActions,true)
+window.addEventListener('resize',closeActions)
+function focusPlace(k){
+ const p=P[k]
+ selected=p
+ if(!library){day=p[0];all=false}
+ document.querySelectorAll('#results .row').forEach(row=>row.classList.toggle('active',row.id==='r'+k))
+ cx=p[2];cy=p[3];level=Math.max(level,17);draw()
+}
 function overview(){all=!all;selected=null;rows();fit()}
 function expand(){document.body.classList.toggle('big');$('#full').innerHTML=html(document.body.classList.contains('big')?'@minimize@':'@expand@');fit()}
 const visible=()=>library?filteredPlaces():all?ordered():daily(day)
@@ -422,7 +442,7 @@ function draw(){
  pins+='<button class="cluster" style="--dot:'+C[d]+';left:'+x+'px;top:'+(y+shift)+'px" onclick="choose('+d+')">'+(d+1)+'일차'+' · '+arr.length+'곳'+'</button>'
  return
  }
- let show=(x>12+name.length*a/2&&x<w-12-name.length*a/2)&&reserve(x,y-(mobile?27:41),a*Math.min(9,name.length)/2+10,mobile?25:38)
+ let show=selected===p||(x>12+name.length*a/2&&x<w-12-name.length*a/2)&&reserve(x,y-(mobile?27:41),a*Math.min(9,name.length)/2+10,mobile?25:38)
  if(!show)taken.push([x,y-16,18,20])
  pins+='<button aria-label="'+esc(name)+'" class="marker '+(selected===p?'active':'')+'" style="left:'+x+'px;top:'+y+'px;--dot:'+C[d]+'" onclick="detail('+k+')">'+(show?'<b>'+esc(name.slice(0,9))+(name.length>9?'…':'')+'</b>':'')+'<i><span>'+(i+1)+'</span></i></button>'
  })}
